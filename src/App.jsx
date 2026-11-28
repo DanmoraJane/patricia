@@ -3,9 +3,9 @@ import { useEffect, useRef } from "react";
 import { Renderer, Program, Mesh, Triangle } from "ogl";
 import "./App.css";
 
-// ======================================
-// LIQUID BACKGROUND
-// ======================================
+/* -------------------------------------------------------
+   LIQUID MARBLE BACKGROUND
+------------------------------------------------------- */
 
 function LiquidBackground() {
   const canvasRef = useRef(null);
@@ -36,25 +36,40 @@ function LiquidBackground() {
       uniform float uTime;
       uniform vec2 uResolution;
       uniform vec2 uMouse;
-      uniform vec2 uPointer;
-      uniform vec2 uVelocity;
-      uniform float uEnergy;
+      uniform vec2 uMouseVelocity;
+      uniform float uMouseStrength;
 
       in vec2 vUv;
       out vec4 fragColor;
 
-      float random(vec2 p) {
-        return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+      #define PI 3.14159265359
+
+      mat2 rotate2D(float a) {
+        float s = sin(a);
+        float c = cos(a);
+        return mat2(c, -s, s, c);
+      }
+
+      float hash(vec2 p) {
+        return fract(
+          sin(dot(p, vec2(127.1, 311.7))) * 43758.5453
+        );
       }
 
       float noise(vec2 p) {
         vec2 i = floor(p);
         vec2 f = fract(p);
+
         f = f * f * (3.0 - 2.0 * f);
 
+        float a = hash(i);
+        float b = hash(i + vec2(1.0, 0.0));
+        float c = hash(i + vec2(0.0, 1.0));
+        float d = hash(i + vec2(1.0, 1.0));
+
         return mix(
-          mix(random(i), random(i + vec2(1.0, 0.0)), f.x),
-          mix(random(i + vec2(0.0, 1.0)), random(i + vec2(1.0, 1.0)), f.x),
+          mix(a, b, f.x),
+          mix(c, d, f.x),
           f.y
         );
       }
@@ -63,132 +78,160 @@ function LiquidBackground() {
         float value = 0.0;
         float amplitude = 0.5;
 
-        for (int i = 0; i < 5; i++) {
+        mat2 rotation = rotate2D(0.45);
+
+        for (int i = 0; i < 6; i++) {
           value += noise(p) * amplitude;
-          p *= 2.0;
+          p = rotation * p * 2.0;
           amplitude *= 0.5;
         }
 
         return value;
       }
 
-      float liquidBlob(vec2 p, vec2 center, float radius, float seed) {
-        vec2 local = p - center;
-        float edgeNoise = fbm(local * 3.0 + seed);
+      // Organic moving flow field.
+      vec2 flowField(vec2 p, float t) {
+        float a = fbm(
+          p * 0.75 + vec2(t * 0.12, -t * 0.08)
+        );
 
-        float distanceFromCenter =
-          length(local) + (edgeNoise - 0.5) * 0.09;
+        float b = fbm(
+          p * 0.75 + vec2(4.2, 8.3) -
+          vec2(t * 0.09, t * 0.11)
+        );
 
-        return 1.0 - smoothstep(
-          radius - 0.10,
-          radius + 0.10,
-          distanceFromCenter
+        return vec2(
+          sin(a * 6.283 + b * 2.0),
+          cos(b * 6.283 - a * 2.0)
         );
       }
 
       void main() {
-        float t = uTime * 0.12;
-        float aspect = uResolution.x / uResolution.y;
+        float t = uTime;
 
-        vec2 p = (vUv - 0.5) * vec2(aspect, 1.0);
-
-        // Mouse position in shader coordinates.
-        vec2 pointerPosition =
-          (uPointer - 0.5) * vec2(aspect, 1.0);
-
-        vec2 fromPointer = p - pointerPosition;
-        float pointerDistance = length(fromPointer);
-
-        vec2 direction = normalize(fromPointer + vec2(0.0001));
-
-        // Liquid waves created by mouse movement.
-        float wave = sin(
-          pointerDistance * 19.0 - uTime * 5.0
+        vec2 aspect = vec2(
+          uResolution.x / uResolution.y,
+          1.0
         );
 
-        float waveFalloff = exp(-pointerDistance * 3.8);
+        vec2 uv = vUv;
+        vec2 p = (uv - 0.5) * aspect;
 
-        float ripple =
-          wave * waveFalloff * uEnergy;
+        // Slower, more relaxed animation.
+        float slowTime = t * 0.035;
 
-        // Movement direction creates an additional flowing wake.
-        float directionalWake =
-          dot(direction, normalize(uVelocity + vec2(0.0001)))
-          * exp(-pointerDistance * 2.5)
-          * length(uVelocity)
-          * uEnergy;
+        // Mouse position.
+        vec2 mouse = (uMouse - 0.5) * aspect;
+        vec2 mouseDelta = p - mouse;
 
-        p += direction * ripple * 0.035;
-        p += direction * directionalWake * 0.018;
+        float mouseDistance = length(mouseDelta);
+        float mouseInfluence = exp(-mouseDistance * 2.3);
 
-        // Independent, slow floating movement.
-        vec2 drift1 = vec2(
-          sin(t * 0.8) * 0.12,
-          cos(t * 0.6) * 0.10
+        // Soft vortex around the cursor.
+        float mouseTurn =
+          mouseInfluence *
+          uMouseStrength *
+          1.15;
+
+        vec2 mouseWarp =
+          rotate2D(mouseTurn) * mouseDelta + mouse;
+
+        // Gentle directional movement from the cursor.
+        vec2 cursorFlow =
+          uMouseVelocity *
+          mouseInfluence *
+          uMouseStrength *
+          0.045;
+
+        // Background always moves independently.
+        vec2 baseFlow = flowField(p * 1.5, slowTime);
+
+        vec2 position =
+          mouseWarp +
+          baseFlow * 0.10 +
+          cursorFlow;
+
+        // Smooth layered domain warping.
+        vec2 q;
+
+        q.x = fbm(
+          position * 1.35 +
+          vec2(slowTime * 0.6, 1.4)
         );
 
-        vec2 drift2 = vec2(
-          cos(t * 0.65) * 0.12,
-          sin(t * 0.9) * 0.10
+        q.y = fbm(
+          position * 1.35 +
+          vec2(5.2, 3.7) -
+          slowTime * 0.45
         );
 
-        vec2 drift3 = vec2(
-          sin(t * 0.55 + 2.0) * 0.13,
-          cos(t * 0.7 + 1.0) * 0.10
+        vec2 r;
+
+        r.x = fbm(
+          position * 1.8 +
+          q * 2.4 +
+          vec2(1.7, 9.2)
         );
 
-        vec2 drift4 = vec2(
-          cos(t * 0.75 + 3.0) * 0.10,
-          sin(t * 0.5 + 2.0) * 0.12
+        r.y = fbm(
+          position * 1.8 +
+          q * 2.4 +
+          vec2(8.3, 2.8)
         );
 
-        // Mouse parallax.
-        vec2 mouse = uMouse * vec2(0.35, 0.24);
+        vec2 finalPosition =
+          position +
+          r * 1.4;
 
-        vec2 center1 = vec2(-0.45 * aspect, 0.20)
-          + drift1 + mouse * 0.75;
+        // Broader, softer marble ribbons.
+        float marble = sin(
+          finalPosition.x * 1.55 +
+          finalPosition.y * 0.95 +
+          r.x * 2.2 +
+          r.y * 1.8
+        );
 
-        vec2 center2 = vec2(0.40 * aspect, 0.15)
-          + drift2 + mouse * 1.10;
+        float secondary = sin(
+          finalPosition.x * 0.95 -
+          finalPosition.y * 1.25 +
+          q.x * 2.8
+        );
 
-        vec2 center3 = vec2(-0.05 * aspect, -0.40)
-          + drift3 + mouse * 0.50;
+        float pattern =
+          marble * 0.65 +
+          secondary * 0.20 +
+          (fbm(finalPosition * 1.4) - 0.5) * 0.45;
 
-        vec2 center4 = vec2(0.48 * aspect, -0.48)
-          + drift4 + mouse * 1.35;
+        // Soft color transitions.
+float pink = smoothstep(-0.35, 0.65, pattern);
+float blue = smoothstep(0.55, -0.25, pattern);
+float lavender = smoothstep(0.0, 0.8, secondary);
 
-        vec2 center5 = vec2(-0.55 * aspect, -0.50)
-          + drift2 + mouse * 0.90;
+vec3 cream = vec3(0.975, 0.953, 0.930);
+vec3 blush = vec3(0.91, 0.70, 0.79);
+vec3 powderBlue = vec3(0.66, 0.78, 0.91);
+vec3 lavenderColor = vec3(0.78, 0.72, 0.86);
 
-        // Liquid color pools.
-        float blue1 = liquidBlob(p, center1, 0.72, 1.0);
-        float pink1 = liquidBlob(p, center2, 0.68, 2.0);
-        float lavender1 = liquidBlob(p, center3, 0.72, 3.0);
-        float pink2 = liquidBlob(p, center4, 0.65, 4.0);
-        float blue2 = liquidBlob(p, center5, 0.70, 5.0);
+vec3 color = cream;
 
-        // Original pastel palette.
-        vec3 cream = vec3(0.97, 0.96, 0.95);
-        vec3 blue = vec3(0.48, 0.68, 0.91);
-        vec3 pink = vec3(0.94, 0.55, 0.72);
-        vec3 lavender = vec3(0.70, 0.62, 0.87);
-        vec3 lightBlue = vec3(0.70, 0.82, 0.96);
-
-        vec3 color = cream;
-
-        color = mix(color, blue, blue1 * 0.90);
-        color = mix(color, pink, pink1 * 0.90);
-        color = mix(color, lavender, lavender1 * 0.90);
-        color = mix(color, pink, pink2 * 0.75);
-        color = mix(color, lightBlue, blue2 * 0.85);
-
-        float blend = fbm(p * 2.0 + t * 0.3);
+color = mix(color, blush, pink * 0.72);
+color = mix(color, powderBlue, blue * 0.65);
+color = mix(color, lavenderColor, lavender * 0.42);
+        // Softer, less pronounced marble highlights.
+        float veins = smoothstep(0.65, 0.95, marble);
 
         color = mix(
           color,
-          lavender,
-          smoothstep(0.65, 0.95, blend) * 0.22
+          color + vec3(0.012),
+          veins * 0.25
         );
+
+        // Subtle paper-like grain.
+        float grain = hash(
+          uv * uResolution + fract(t) * 100.0
+        );
+
+        color += (grain - 0.5) * 0.008;
 
         fragColor = vec4(color, 1.0);
       }
@@ -198,6 +241,7 @@ function LiquidBackground() {
       renderer = new Renderer({
         canvas,
         alpha: false,
+        antialias: true,
         dpr: Math.min(window.devicePixelRatio || 1, 2),
       });
 
@@ -210,405 +254,345 @@ function LiquidBackground() {
         uniforms: {
           uTime: { value: 0 },
           uResolution: {
-            value: new Float32Array([
-              window.innerWidth,
-              window.innerHeight,
-            ]),
+            value: [window.innerWidth, window.innerHeight],
           },
-          uMouse: { value: new Float32Array([0, 0]) },
-          uPointer: { value: new Float32Array([0.5, 0.5]) },
-          uVelocity: { value: new Float32Array([0, 0]) },
-          uEnergy: { value: 0 },
+          uMouse: { value: [0.5, 0.5] },
+          uMouseVelocity: { value: [0, 0] },
+          uMouseStrength: { value: 0 },
         },
       });
 
-      const mesh = new Mesh(gl, { geometry, program });
+      const mesh = new Mesh(gl, {
+        geometry,
+        program,
+      });
 
-      const mouse = { x: 0, y: 0 };
-      const targetMouse = { x: 0, y: 0 };
-
-      const pointer = { x: 0.5, y: 0.5 };
-      const velocity = { x: 0, y: 0 };
-
-      let energy = 0;
-      let lastMouseMove = 0;
-      let previousPointer = null;
-
-      const handleMouseMove = (event) => {
-        if (event.pointerType !== "mouse") return;
-
-        const now = performance.now();
-
-        const x = event.clientX / window.innerWidth;
-        const y = 1 - event.clientY / window.innerHeight;
-
-        if (previousPointer) {
-          const dt = Math.max(now - previousPointer.time, 1);
-
-          velocity.x = ((x - previousPointer.x) / dt) * 16;
-          velocity.y = ((y - previousPointer.y) / dt) * 16;
-        }
-
-        previousPointer = { x, y, time: now };
-
-        pointer.x = x;
-        pointer.y = y;
-
-        targetMouse.x = x * 2 - 1;
-        targetMouse.y = y * 2 - 1;
-
-        energy = Math.min(1, energy + 0.45);
-        lastMouseMove = now;
+      const pointer = {
+        x: 0.5,
+        y: 0.5,
+        targetX: 0.5,
+        targetY: 0.5,
+        vx: 0,
+        vy: 0,
+        strength: 0,
+        targetStrength: 0,
       };
 
-      const handleResize = () => {
-        if (disposed) return;
+      const onPointerMove = (event) => {
+        const newX = event.clientX / window.innerWidth;
+        const newY = 1 - event.clientY / window.innerHeight;
 
+        pointer.vx = (newX - pointer.targetX) * 8;
+        pointer.vy = (newY - pointer.targetY) * 8;
+
+        pointer.targetX = newX;
+        pointer.targetY = newY;
+        pointer.targetStrength = 1;
+      };
+
+      const onPointerLeave = () => {
+        pointer.targetStrength = 0;
+      };
+
+      const onResize = () => {
         renderer.setSize(
           window.innerWidth,
           window.innerHeight
         );
 
-        program.uniforms.uResolution.value.set([
+        program.uniforms.uResolution.value = [
           window.innerWidth,
           window.innerHeight,
-        ]);
+        ];
       };
 
-      window.addEventListener("pointermove", handleMouseMove);
-      window.addEventListener("resize", handleResize);
+      window.addEventListener("pointermove", onPointerMove);
+      window.addEventListener("pointerleave", onPointerLeave);
+      window.addEventListener("resize", onResize);
 
-      handleResize();
+      const startTime = performance.now();
 
-      const start = performance.now();
+      const render = () => {
+        if (disposed) return;
 
-      const render = (now) => {
-        if (disposed || gl.isContextLost()) return;
+        const elapsed =
+          (performance.now() - startTime) * 0.001;
 
-        const time = (now - start) * 0.001;
+        // Slower, heavier cursor tracking.
+        pointer.x +=
+          (pointer.targetX - pointer.x) * 0.025;
 
-        if (now - lastMouseMove > 100) {
-          targetMouse.x *= 0.97;
-          targetMouse.y *= 0.97;
-        }
+        pointer.y +=
+          (pointer.targetY - pointer.y) * 0.025;
 
-        mouse.x += (targetMouse.x - mouse.x) * 0.025;
-        mouse.y += (targetMouse.y - mouse.y) * 0.025;
+        pointer.strength +=
+          (pointer.targetStrength - pointer.strength) * 0.012;
 
-        // Liquid energy slowly fades after the mouse stops.
-        energy *= 0.975;
+        pointer.vx *= 0.94;
+        pointer.vy *= 0.94;
 
-        velocity.x *= 0.90;
-        velocity.y *= 0.90;
+        program.uniforms.uTime.value = elapsed;
 
-        program.uniforms.uTime.value = time;
-
-        program.uniforms.uMouse.value.set([
-          mouse.x,
-          mouse.y,
-        ]);
-
-        program.uniforms.uPointer.value.set([
+        program.uniforms.uMouse.value = [
           pointer.x,
           pointer.y,
-        ]);
+        ];
 
-        program.uniforms.uVelocity.value.set([
-          velocity.x,
-          velocity.y,
-        ]);
+        program.uniforms.uMouseVelocity.value = [
+          pointer.vx,
+          pointer.vy,
+        ];
 
-        program.uniforms.uEnergy.value = energy;
+        program.uniforms.uMouseStrength.value =
+          pointer.strength;
 
         renderer.render({ scene: mesh });
 
         animationId = requestAnimationFrame(render);
       };
 
-      animationId = requestAnimationFrame(render);
+      onResize();
+      render();
 
-      canvas._liquidCleanup = () => {
-        window.removeEventListener("pointermove", handleMouseMove);
-        window.removeEventListener("resize", handleResize);
+      return () => {
+        disposed = true;
+        cancelAnimationFrame(animationId);
+
+        window.removeEventListener("pointermove", onPointerMove);
+        window.removeEventListener("pointerleave", onPointerLeave);
+        window.removeEventListener("resize", onResize);
       };
-
     } catch (error) {
-      console.error("Liquid shader initialization failed:", error);
+      console.error(
+        "Liquid background initialization failed:",
+        error
+      );
     }
 
     return () => {
       disposed = true;
       cancelAnimationFrame(animationId);
-
-      if (canvas._liquidCleanup) {
-        canvas._liquidCleanup();
-        delete canvas._liquidCleanup;
-      }
     };
   }, []);
 
-  return <canvas ref={canvasRef} className="liquid-background" />;
+  return (
+    <canvas
+      ref={canvasRef}
+      className="liquid-background"
+    />
+  );
 }
 
-// ======================================
-// PHOTO CARDS
-// ======================================
-
-const cards = [
-  {
-    title: "MORE THAN DESIGN",
-    image:
-      "https://images.unsplash.com/photo-1494438639946-1ebd1d20bf85?w=1000&q=85",
-    className: "card-left",
-  },
-  {
-    title: "SYSTEM DESIGN",
-    image:
-      "https://images.unsplash.com/photo-1487958449943-2429e8be8625?w=1000&q=85",
-    className: "card-top",
-  },
-  {
-    title: "MARKETING & NUMBERS",
-    image:
-      "https://images.unsplash.com/photo-1460925895917-afdab827c52f?w=1000&q=85",
-    className: "card-right",
-  },
-];
-
-// ======================================
-// HOVER MIXING PHYSICS
-// ======================================
+/* -------------------------------------------------------
+   SPRINGY UI SHUFFLE
+------------------------------------------------------- */
 
 function useHoverMixing(containerRef) {
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
 
-    let animationId;
-    let disposed = false;
-
-    const elements = Array.from(
+    const movingElements = Array.from(
       container.querySelectorAll(
-        ".photo-card h2, .photo-card .photo-wrapper"
+        ".photo-card h1, .photo-card h2, .photo-card h3, .photo-card .photo-wrapper, .navigation a"
       )
-    ).map((element, index) => {
-      element.style.willChange = "translate, rotate";
-      element.style.transformOrigin = "center center";
+    );
+
+    const items = movingElements.map((element, index) => {
+      element.style.fontSize = "24px";
 
       return {
         element,
         index,
-
         x: 0,
         y: 0,
         rotation: 0,
-
         vx: 0,
         vy: 0,
         vr: 0,
       };
     });
 
-    const pointer = {
-      x: -1000,
-      y: -1000,
-      previousX: -1000,
-      previousY: -1000,
-      time: 0,
-      active: false,
-    };
+    let animationId;
 
-    const handlePointerMove = (event) => {
-      if (event.pointerType !== "mouse") return;
+    const onPointerMove = (event) => {
+      const pointerX = event.clientX;
+      const pointerY = event.clientY;
 
-      const now = performance.now();
+      const movementX = event.movementX || 0;
+      const movementY = event.movementY || 0;
 
-      const dx = event.clientX - pointer.previousX;
-      const dy = event.clientY - pointer.previousY;
-
-      const dt = Math.max(now - pointer.time, 1);
-
-      // Mouse speed in pixels per millisecond.
       const speed = Math.min(
-        Math.hypot(dx, dy) / dt,
-        2.5
+        Math.hypot(movementX, movementY),
+        45
       );
 
-      const moveLength = Math.hypot(dx, dy) || 1;
+      const radius = 280;
 
-      const moveX = dx / moveLength;
-      const moveY = dy / moveLength;
-
-      pointer.x = event.clientX;
-      pointer.y = event.clientY;
-
-      pointer.previousX = event.clientX;
-      pointer.previousY = event.clientY;
-      pointer.time = now;
-      pointer.active = true;
-
-      // Each heading and image receives its own impulse.
-      elements.forEach((item) => {
+      items.forEach((item) => {
         const rect = item.element.getBoundingClientRect();
 
         const centerX = rect.left + rect.width / 2;
         const centerY = rect.top + rect.height / 2;
 
-        const awayX = centerX - event.clientX;
-        const awayY = centerY - event.clientY;
+        const dx = centerX - pointerX;
+        const dy = centerY - pointerY;
 
-        const distance = Math.hypot(awayX, awayY);
+        const distance = Math.hypot(dx, dy);
 
-        const interactionRadius = 550;
-
-        if (distance > interactionRadius) return;
+        if (distance > radius) return;
 
         const falloff = Math.pow(
-          1 - distance / interactionRadius,
-          1.7
+          1 - distance / radius,
+          1.5
         );
 
-        const directionX = awayX / (distance || 1);
-        const directionY = awayY / (distance || 1);
+        const directionX = dx / (distance || 1);
+        const directionY = dy / (distance || 1);
 
-        // A combination of repulsion and sideways shuffling.
-        const pushX =
-          directionX * 0.85 - moveY * 0.65;
+        const velocityX = movementX / (speed || 1);
+        const velocityY = movementY / (speed || 1);
 
-        const pushY =
-          directionY * 0.85 + moveX * 0.65;
+        // Strong shuffle impulse.
+        const impulse = speed * falloff * 0.12;
 
-        const impulse = speed * falloff * 3.2;
+        item.vx +=
+          directionX * impulse -
+          velocityX * impulse * 0.65;
 
-        item.vx += pushX * impulse;
-        item.vy += pushY * impulse;
+        item.vy +=
+          directionY * impulse -
+          velocityY * impulse * 0.65;
 
-        // Different elements rotate in slightly different ways.
         const cross =
-          directionX * moveY - directionY * moveX;
+          directionX * velocityY -
+          directionY * velocityX;
 
-        const alternating = item.index % 2 === 0 ? 1 : -1;
+        const alternating =
+          item.index % 2 === 0 ? 1 : -1;
 
-        item.vr += (
-          cross * 0.65 + alternating * 0.12
-        ) * speed * falloff * 2.0;
+        item.vr +=
+          (cross * 1.2 + alternating * 0.35) *
+          falloff *
+          (speed * 0.018);
       });
     };
 
-    const handlePointerLeave = () => {
-      pointer.active = false;
-      pointer.previousX = -1000;
-      pointer.previousY = -1000;
-    };
-
-    window.addEventListener("pointermove", handlePointerMove);
-    window.addEventListener("blur", handlePointerLeave);
-
-    document.addEventListener("mouseleave", handlePointerLeave);
-
-    // Spring simulation.
     const animate = () => {
-      if (disposed) return;
-
-      elements.forEach((item) => {
-        // Spring pulls each element towards its original position.
-        const stiffness = 0.018;
-        const damping = 0.84;
+      items.forEach((item) => {
+        // Spring back with a bouncy feel.
+        const stiffness = 0.014;
+        const damping = 0.89;
+        const rotationStiffness = 0.018;
 
         item.vx += -item.x * stiffness;
         item.vy += -item.y * stiffness;
-        item.vr += -item.rotation * 0.022;
+        item.vr += -item.rotation * rotationStiffness;
 
         item.vx *= damping;
         item.vy *= damping;
-        item.vr *= 0.82;
+        item.vr *= 0.88;
 
         item.x += item.vx;
         item.y += item.vy;
         item.rotation += item.vr;
 
-        // Tiny movements are snapped to zero to prevent jitter.
         if (
           Math.abs(item.x) < 0.01 &&
-          Math.abs(item.vx) < 0.01
-        ) {
-          item.x = 0;
-          item.vx = 0;
-        }
-
-        if (
           Math.abs(item.y) < 0.01 &&
+          Math.abs(item.rotation) < 0.01 &&
+          Math.abs(item.vx) < 0.01 &&
           Math.abs(item.vy) < 0.01
         ) {
+          item.x = 0;
           item.y = 0;
-          item.vy = 0;
-        }
-
-        if (
-          Math.abs(item.rotation) < 0.01 &&
-          Math.abs(item.vr) < 0.01
-        ) {
           item.rotation = 0;
+          item.vx = 0;
+          item.vy = 0;
           item.vr = 0;
         }
 
         item.element.style.translate =
-          `${item.x.toFixed(2)}px ${item.y.toFixed(2)}px`;
+          `${item.x}px ${item.y}px`;
 
         item.element.style.rotate =
-          `${item.rotation.toFixed(2)}deg`;
+          `${item.rotation}deg`;
       });
 
       animationId = requestAnimationFrame(animate);
     };
 
-    animationId = requestAnimationFrame(animate);
+    window.addEventListener("pointermove", onPointerMove);
+    animate();
 
     return () => {
-      disposed = true;
-
       cancelAnimationFrame(animationId);
+      window.removeEventListener("pointermove", onPointerMove);
 
-      window.removeEventListener("pointermove", handlePointerMove);
-      window.removeEventListener("blur", handlePointerLeave);
-
-      document.removeEventListener("mouseleave", handlePointerLeave);
+      items.forEach((item) => {
+        item.element.style.translate = "";
+        item.element.style.rotate = "";
+        item.element.style.fontSize = "";
+      });
     };
   }, [containerRef]);
 }
 
-// ======================================
-// MAIN APP
-// ======================================
+/* -------------------------------------------------------
+   MAIN APP
+------------------------------------------------------- */
 
 function App() {
-  const layoutRef = useRef(null);
+  const mainRef = useRef(null);
 
-  useHoverMixing(layoutRef);
+  useHoverMixing(mainRef);
 
   return (
-    <main className="landing-page">
+    <main ref={mainRef} className="app">
       <LiquidBackground />
 
-      <nav className="navigation">
+      <nav
+        className="navigation"
+        style={{ marginTop: "32px" }}
+      >
         <a href="#about">ABOUT</a>
         <a href="#projects">PROJECTS</a>
         <a href="#contacts">CONTACTS</a>
       </nav>
 
-      <section className="triangle-layout" ref={layoutRef}>
-        {cards.map((card) => (
-          <article
-            className={`photo-card ${card.className}`}
-            key={card.title}
-          >
-            <h2>{card.title}</h2>
+      <section className="triangle-layout">
+        <article className="photo-card card-left" id="about">
+          <h3>MORE THAN DESIGN</h3>
 
-            <div className="photo-wrapper">
-              <img src={card.image} alt={card.title} />
-            </div>
-          </article>
-        ))}
+          <div className="photo-wrapper">
+            <img
+              src="https://images.unsplash.com/photo-1494438639946-1ebd1d20bf85?w=1000&q=85"
+              alt="Interior design"
+            />
+          </div>
+        </article>
+
+        <article className="photo-card card-top" id="projects">
+          <h3>SYSTEM DESIGN</h3>
+
+          <div className="photo-wrapper">
+            <img
+              src="https://images.unsplash.com/photo-1487958449943-2429e8be8625?w=1000&q=85"
+              alt="Architecture and design"
+            />
+          </div>
+        </article>
+
+        <article className="photo-card card-right" id="contacts">
+          <h3>MARKETING &amp; NUMBERS</h3>
+
+          <div className="photo-wrapper">
+            <img
+              src="https://images.unsplash.com/photo-1460925895917-afdab827c52f?w=1000&q=85"
+              alt="Digital analytics"
+            />
+          </div>
+        </article>
       </section>
     </main>
   );
