@@ -1,38 +1,249 @@
-.App {
-  text-align: center;
+
+/* ==============================
+   GLOBAL
+============================== */
+
+* {
+  box-sizing: border-box;
 }
 
-.App-logo {
-  height: 40vmin;
-  pointer-events: none;
+html,
+body,
+#root {
+  margin: 0;
+  width: 100%;
+  min-height: 100%;
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  .App-logo {
-    animation: App-logo-spin infinite 20s linear;
-  }
+html {
+  overflow-x: hidden;
 }
 
-.App-header {
-  background-color: #282c34;
-  min-height: 100vh;
+body {
+  font-family: Arial, Helvetica, sans-serif;
+  color: #292b3d;
+}
+
+.landing-page {
+  position: relative;
+  isolation: isolate;
+  width: 100%;
+  min-height: 100svh;
+  height: 100svh;
+  overflow: hidden;
+  padding: 38px 30px 45px;
+}
+
+/* ==============================
+   LIQUID BACKGROUND
+============================== */
+
+.liquid-background {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: -1;
+  display: block;
+}
+
+/* ==============================
+   NAVIGATION
+============================== */
+
+.navigation {
   display: flex;
-  flex-direction: column;
-  align-items: center;
   justify-content: center;
-  font-size: calc(10px + 2vmin);
-  color: white;
+  align-items: center;
+  gap: 34px;
+  position: relative;
+  z-index: 2;
 }
 
-.App-link {
-  color: #61dafb;
+.navigation a {
+  text-decoration: none;
+  color: #292b3d;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.13em;
+  transition: opacity 0.25s ease;
 }
 
-@keyframes App-logo-spin {
-  from {
-    transform: rotate(0deg);
+.navigation a:hover {
+  opacity: 0.5;
+}
+
+/* ==============================
+   PHOTO LAYOUT
+============================== */
+
+.triangle-layout {
+  width: min(100%, 1050px);
+  margin: 0 auto;
+
+  padding-top: clamp(45px, 12vh, 85px);
+
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: clamp(20px, 4vw, 65px);
+}
+
+/* ==============================
+   PHOTO CARDS
+============================== */
+
+.photo-card {
+  width: min(27vw, 290px);
+  flex-shrink: 0;
+}
+
+.photo-card h2 {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  margin: 0 0 15px;
+  color: #292b3d;
+  white-space: nowrap;
+}
+
+.photo-wrapper {
+  width: 100%;
+  aspect-ratio: 4 / 5;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.3);
+}
+
+.photo-wrapper img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+  transition: transform 0.7s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+.photo-card:hover img {
+  transform: scale(1.045);
+}
+
+/* ==============================
+   TRIANGLE POSITIONING
+============================== */
+
+.card-left {
+  transform: translateY(-15px);
+}
+
+.card-top {
+  transform: translateY(55px);
+}
+
+.card-right {
+  transform: translateY(55px);
+}
+
+/* ==============================
+   MEDIUM SCREENS
+============================== */
+
+@media (max-width: 900px) {
+  .triangle-layout {
+    gap: 22px;
   }
-  to {
-    transform: rotate(360deg);
+
+  .photo-card {
+    width: 27vw;
+  }
+
+  .photo-card h2 {
+    font-size: 9px;
+    letter-spacing: 0.08em;
+  }
+
+  .card-left,
+  .card-right {
+    transform: translateY(35px);
+  }
+
+  .card-top {
+    transform: translateY(-25px);
+  }
+}
+
+/* ==============================
+   SMALL SCREENS
+============================== */
+
+@media (max-width: 650px) {
+  .landing-page {
+    height: auto;
+    min-height: 100svh;
+    overflow: visible;
+    padding: 30px 20px 60px;
+  }
+
+  .navigation {
+    gap: 20px;
+  }
+
+  .navigation a {
+    font-size: 9px;
+  }
+
+  .triangle-layout {
+    width: 100%;
+    gap: 12px;
+    padding-top: 65px;
+  }
+
+  .photo-card {
+    width: calc((100% - 24px) / 3);
+    flex-shrink: 1;
+    min-width: 0;
+  }
+
+  .photo-card h2 {
+    font-size: clamp(6px, 1.5vw, 8px);
+    letter-spacing: 0.02em;
+    white-space: normal;
+    line-height: 1.4;
+    min-height: 24px;
+    margin-bottom: 8px;
+  }
+
+  .card-left,
+  .card-right {
+    transform: translateY(25px);
+  }
+
+  .card-top {
+    transform: translateY(-20px);
+  }
+}
+
+/* ==============================
+   VERY SHORT SCREENS
+============================== */
+
+@media (max-height: 650px) and (min-width: 651px) {
+  .landing-page {
+    padding-top: 25px;
+  }
+
+  .triangle-layout {
+    padding-top: 30px;
+  }
+
+  .photo-card {
+    width: min(23vw, 210px);
+  }
+
+  .card-left,
+  .card-right {
+    transform: translateY(30px);
+  }
+
+  .card-top {
+    transform: translateY(-20px);
   }
 }
